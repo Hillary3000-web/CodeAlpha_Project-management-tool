@@ -2,9 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>client</title>
+    <title>ProjectSync · Real-time boards for small teams</title>
+    <meta name="description" content="Plan work on shared Kanban boards that update live for everyone. Assign tasks, set priorities and due dates, and see who is online." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0f" media="(prefers-color-scheme: dark)" />
+    <meta property="og:title" content="ProjectSync" />
+    <meta property="og:description" content="Real-time Kanban boards for small teams." />
+    <meta property="og:type" content="website" />
+    <script>
+      // Apply the saved theme before first paint, so there is no flash.
+      (function () {
+        var saved = localStorage.getItem('projectsync:theme');
+        var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.classList.toggle('dark', dark);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

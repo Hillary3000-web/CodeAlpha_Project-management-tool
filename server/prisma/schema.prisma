@@ -1,26 +1,32 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
+// ProjectSync data model. Change it, then run `npm run db:migrate` to create a migration.
 
 generator client {
   provider = "prisma-client-js"
+  // native: your machine; linux-musl: the Alpine Docker image; debian: Render and most Linux hosts
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  // Demo accounts are created by "Try the demo" and can be cleaned up later.
+  isDemo       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  projects    Project[]
-  comments    Comment[]
-  memberships ProjectMember[]
+  ownedProjects Project[]       @relation("ProjectOwner")
+  memberships   ProjectMember[]
+  assignedTasks Task[]          @relation("TaskAssignee")
+  createdTasks  Task[]          @relation("TaskCreator")
+  comments      Comment[]
+  activities    Activity[]
 }
 
 model Project {
@@ -28,16 +34,19 @@ model Project {
   title       String
   description String?
   ownerId     String
-  owner       User     @relation(fields: [ownerId], references: [id])
+  owner       User     @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  columns Column[]
-  tasks   Task[]
-  members ProjectMember[]
+  members    ProjectMember[]
+  columns    Column[]
+  tasks      Task[]
+  activities Activity[]
+
+  @@index([ownerId])
 }
 
-// A teammate the owner has added to a project. The owner is not listed here.
+// A teammate the owner added. The owner is not listed here.
 model ProjectMember {
   id        String   @id @default(uuid())
   projectId String
@@ -51,39 +60,69 @@ model ProjectMember {
 }
 
 model Column {
-  id        String   @id @default(uuid())
+  id        String  @id @default(uuid())
   title     String
-  order     Int      @default(0)
+  position  Int     @default(0)
   projectId String
-  project   Project  @relation(fields: [projectId], references: [id])
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks     Task[]
 
-  tasks Task[]
+  @@index([projectId, position])
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
 }
 
 model Task {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   title       String
   description String?
-  order       Int      @default(0)
+  position    Int       @default(0)
+  priority    Priority  @default(MEDIUM)
+  dueDate     DateTime?
   columnId    String
-  column      Column   @relation(fields: [columnId], references: [id])
+  column      Column    @relation(fields: [columnId], references: [id], onDelete: Cascade)
   projectId   String
-  project     Project  @relation(fields: [projectId], references: [id])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assigneeId  String?
+  assignee    User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdBy   User?     @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   comments Comment[]
+
+  @@index([columnId, position])
+  @@index([projectId])
+  @@index([assigneeId])
 }
 
 model Comment {
   id        String   @id @default(uuid())
   content   String
   taskId    String
-  task      Task     @relation(fields: [taskId], references: [id])
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   authorId  String
-  author    User     @relation(fields: [authorId], references: [id])
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+
+  @@index([taskId, createdAt])
+}
+
+// What happened on a board ("Alice moved 'Ship it' to Done"), newest first.
+model Activity {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([projectId, createdAt])
 }

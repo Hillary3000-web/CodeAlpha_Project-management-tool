@@ -1,0 +1,20 @@
+# Render Blueprint for the API. The database can be any PostgreSQL (e.g. Neon's free tier):
+# paste its connection string as DATABASE_URL when Render asks.
+services:
+  - type: web
+    name: projectsync-api
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        sync: false
