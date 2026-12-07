@@ -4,10 +4,11 @@
   "description": "ProjectSync API: Express, Prisma, Socket.IO",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "prisma db push --skip-generate && node index.js",
     "dev": "nodemon index.js",
     "db:push": "prisma db push",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "start:server-only": "node index.js"
   },
   "keywords": [],
   "author": "",
