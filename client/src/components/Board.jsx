@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import { Plus, MessageSquare, ArrowLeft, GripHorizontal, Layout } from 'lucide-react';
+import { Plus, MessageSquare, ArrowLeft, GripHorizontal, Layout, Users } from 'lucide-react';
 import { io } from 'socket.io-client';
 import api from '../api';
 import { useAuth } from '../App';
+import ShareModal, { Avatar } from './ShareModal';
 
 export default function Board() {
   const { id } = useParams();
@@ -18,13 +19,19 @@ export default function Board() {
   // Task viewing modal
   const [selectedTask, setSelectedTask] = useState(null);
   const [newComment, setNewComment] = useState('');
+  const [showShare, setShowShare] = useState(false);
   const { user } = useAuth();
+  const navigate = useNavigate();
 
   const loadProject = () => {
     api.get(`/projects/${id}`).then(res => {
       setProject(res.data);
       setColumns(res.data.columns);
-    }).catch(console.error);
+    }).catch(err => {
+      // Removed from the project, or it doesn't exist: back to the dashboard.
+      if (err.response?.status === 404) navigate('/', { replace: true });
+      else console.error(err);
+    });
   };
 
   useEffect(() => {
@@ -36,6 +43,9 @@ export default function Board() {
     newSocket.emit('join-project', id);
     newSocket.on('board-updated', () => {
       loadProject();
+    });
+    newSocket.on('access-revoked', () => {
+      navigate('/', { replace: true });
     });
     setSocket(newSocket);
 
@@ -124,9 +134,24 @@ export default function Board() {
         <Link to="/" style={{display: 'inline-flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)', textDecoration: 'none', marginBottom: '1rem', fontWeight: 500, fontSize: '0.9rem'}}>
           <ArrowLeft size={16} /> Dashboard
         </Link>
-        <div style={{display: 'flex', alignItems: 'center', gap: '0.75rem'}}>
+        <div style={{display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap'}}>
           <Layout size={28} color="var(--accent-primary)" />
-          <h1 style={{fontSize: '2rem', margin: 0}}>{project.title}</h1>
+          <h1 style={{fontSize: '2rem', margin: 0, flex: 1}}>{project.title}</h1>
+          <div style={{display: 'flex', alignItems: 'center', gap: '0.75rem'}}>
+            <div style={{display: 'flex'}} aria-label="People on this board">
+              {[project.owner, ...project.members.map(m => m.user)].slice(0, 5).map((person, i) => (
+                <div key={person.id} style={{marginLeft: i ? '-8px' : 0}}>
+                  <Avatar name={person.name} size={32} title={person.id === user?.id ? `${person.name} (you)` : person.name} />
+                </div>
+              ))}
+              {project.members.length > 4 && (
+                <div style={{marginLeft: '-8px'}}><Avatar name={`+${project.members.length - 4}`} size={32} title="More people" /></div>
+              )}
+            </div>
+            <button className="btn-secondary" onClick={() => setShowShare(true)} style={{display: 'flex', gap: '0.4rem', alignItems: 'center'}}>
+              <Users size={16} /> {project.role === 'owner' ? 'Share' : 'Members'}
+            </button>
+          </div>
         </div>
         {project.description && <p style={{color: 'var(--text-secondary)', marginTop: '0.5rem', fontSize: '1rem'}}>{project.description}</p>}
       </div>
@@ -238,6 +263,10 @@ export default function Board() {
             </form>
           </div>
         </div>
+      )}
+
+      {showShare && (
+        <ShareModal project={project} onClose={() => setShowShare(false)} onChanged={loadProject} />
       )}
 
       {selectedTask && (

@@ -58,9 +58,25 @@ const text = (value, max) => {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Who may see and change a project: its owner and the members the owner added.
+const accessWhere = (userId) => ({ OR: [{ ownerId: userId }, { members: { some: { userId } } }] });
+
 // The project, if this user may see and change it; otherwise null.
 const accessibleProject = (projectId, userId) =>
-  typeof projectId === 'string' ? prisma.project.findFirst({ where: { id: projectId, ownerId: userId } }) : null;
+  typeof projectId === 'string' ? prisma.project.findFirst({ where: { id: projectId, ...accessWhere(userId) } }) : null;
+
+const roleIn = (project, userId) => (project.ownerId === userId ? 'owner' : 'member');
+
+// Stops a removed member's open boards from receiving updates, and tells their screens to leave.
+const revokeLiveAccess = async (projectId, userId) => {
+  const sockets = await io.in(projectId).fetchSockets();
+  for (const socket of sockets) {
+    if (socket.user?.id === userId) {
+      socket.leave(projectId);
+      socket.emit('access-revoked', projectId);
+    }
+  }
+};
 
 // --- MIDDLEWARE ---
 
@@ -160,11 +176,14 @@ app.get('/api/auth/me', authenticateToken, async (req, res) => {
 app.get('/api/projects', authenticateToken, async (req, res) => {
   try {
     const projects = await prisma.project.findMany({
-      where: { ownerId: req.user.id },
+      where: accessWhere(req.user.id),
       orderBy: { createdAt: 'desc' },
-      include: { _count: { select: { tasks: true } } },
+      include: {
+        owner: { select: { id: true, name: true } },
+        _count: { select: { tasks: true, members: true } },
+      },
     });
-    res.json(projects);
+    res.json(projects.map((project) => ({ ...project, role: roleIn(project, req.user.id) })));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch projects' });
   }
@@ -206,6 +225,11 @@ app.get('/api/projects/:id', authenticateToken, async (req, res) => {
     const project = await prisma.project.findUnique({
       where: { id: req.params.id },
       include: {
+        owner: { select: { id: true, name: true, email: true } },
+        members: {
+          orderBy: { createdAt: 'asc' },
+          include: { user: { select: { id: true, name: true, email: true } } },
+        },
         columns: {
           orderBy: { order: 'asc' },
           include: {
@@ -222,9 +246,72 @@ app.get('/api/projects/:id', authenticateToken, async (req, res) => {
         },
       },
     });
-    res.json(project);
+    res.json({ ...project, role: roleIn(project, req.user.id) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch project' });
+  }
+});
+
+// --- MEMBER ROUTES ---
+
+// The owner adds a teammate who already has an account.
+app.post('/api/projects/:id/members', authenticateToken, async (req, res) => {
+  try {
+    const project = await accessibleProject(req.params.id, req.user.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (project.ownerId !== req.user.id) {
+      return res.status(403).json({ error: 'Only the project owner can invite people.' });
+    }
+
+    const email = text(req.body?.email, 254)?.toLowerCase();
+    if (!email || !EMAIL.test(email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return res.status(404).json({ error: 'No ProjectSync account uses that email. Ask them to sign up first.' });
+    }
+    if (user.id === project.ownerId) return res.status(400).json({ error: 'You already own this project.' });
+
+    const existing = await prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId: user.id } },
+    });
+    if (existing) return res.status(409).json({ error: `${user.name} is already a member.` });
+
+    const member = await prisma.projectMember.create({
+      data: { projectId: project.id, userId: user.id },
+      include: { user: { select: { id: true, name: true, email: true } } },
+    });
+
+    io.to(project.id).emit('board-updated');
+    res.status(201).json(member);
+  } catch (err) {
+    console.error('Invite error:', err);
+    res.status(500).json({ error: 'Failed to add member' });
+  }
+});
+
+// The owner removes a member, or a member leaves.
+app.delete('/api/projects/:id/members/:userId', authenticateToken, async (req, res) => {
+  try {
+    const project = await accessibleProject(req.params.id, req.user.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const { userId } = req.params;
+    const isOwner = project.ownerId === req.user.id;
+    if (!isOwner && userId !== req.user.id) {
+      return res.status(403).json({ error: 'Only the project owner can remove people.' });
+    }
+    if (userId === project.ownerId) return res.status(400).json({ error: 'The owner cannot leave their own project.' });
+
+    const { count } = await prisma.projectMember.deleteMany({ where: { projectId: project.id, userId } });
+    if (!count) return res.status(404).json({ error: 'Member not found' });
+
+    await revokeLiveAccess(project.id, userId);
+    io.to(project.id).emit('board-updated');
+    res.status(204).end();
+  } catch (err) {
+    console.error('Remove member error:', err);
+    res.status(500).json({ error: 'Failed to remove member' });
   }
 });
 
@@ -240,9 +327,9 @@ app.post('/api/tasks', authenticateToken, async (req, res) => {
     // The column decides the project, so a task can't be slipped into someone else's board.
     const column =
       typeof columnId === 'string'
-        ? await prisma.column.findUnique({ where: { id: columnId }, include: { project: true } })
+        ? await prisma.column.findUnique({ where: { id: columnId } })
         : null;
-    if (!column || column.project.ownerId !== req.user.id) {
+    if (!column || !(await accessibleProject(column.projectId, req.user.id))) {
       return res.status(404).json({ error: 'Column not found' });
     }
 
@@ -265,8 +352,8 @@ app.put('/api/tasks/move', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'Invalid move' });
     }
 
-    const task = await prisma.task.findUnique({ where: { id: taskId }, include: { project: true } });
-    if (!task || task.project.ownerId !== req.user.id) {
+    const task = await prisma.task.findUnique({ where: { id: taskId } });
+    if (!task || !(await accessibleProject(task.projectId, req.user.id))) {
       return res.status(404).json({ error: 'Task not found' });
     }
 
@@ -302,8 +389,8 @@ app.post('/api/tasks/:id/comments', authenticateToken, async (req, res) => {
     const content = text(req.body?.content, 2000);
     if (!content) return res.status(400).json({ error: 'Comment cannot be empty.' });
 
-    const task = await prisma.task.findUnique({ where: { id: req.params.id }, include: { project: true } });
-    if (!task || task.project.ownerId !== req.user.id) {
+    const task = await prisma.task.findUnique({ where: { id: req.params.id } });
+    if (!task || !(await accessibleProject(task.projectId, req.user.id))) {
       return res.status(404).json({ error: 'Task not found' });
     }
 
