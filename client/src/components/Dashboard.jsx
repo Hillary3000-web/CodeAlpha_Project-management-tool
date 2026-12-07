@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { FolderKanban, Plus } from 'lucide-react';
+import { FolderKanban, Plus, Users } from 'lucide-react';
 import api from '../api';
 
 export default function Dashboard() {
@@ -35,7 +35,7 @@ export default function Dashboard() {
     <div className="dashboard-container animate-fade-in">
       <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem'}}>
         <div>
-          <h1 style={{fontSize: '2rem', marginBottom: '0.25rem'}}>My Projects</h1>
+          <h1 style={{fontSize: '2rem', marginBottom: '0.25rem'}}>Projects</h1>
           <p style={{color: 'var(--text-secondary)'}}>Create boards to manage your tasks and collaborate in real-time.</p>
         </div>
         <button className="btn-primary" style={{display: 'flex', gap: '0.5rem', alignItems: 'center', padding: '12px 24px', fontSize: '1rem'}} onClick={() => setShowModal(true)}>
@@ -52,9 +52,21 @@ export default function Dashboard() {
               </div>
               <div>
                 <h3 style={{fontSize: '1.25rem'}}>{project.title}</h3>
-                <span style={{fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'inline-block', marginTop: '0.25rem', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: '12px'}}>
-                  {project._count?.tasks || 0} tasks
-                </span>
+                <div style={{display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.25rem'}}>
+                  <span style={{fontSize: '0.85rem', color: 'var(--text-secondary)', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: '12px'}}>
+                    {project._count?.tasks || 0} tasks
+                  </span>
+                  {project._count?.members > 0 && (
+                    <span style={{fontSize: '0.85rem', color: 'var(--text-secondary)', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: '12px', display: 'inline-flex', alignItems: 'center', gap: '0.3rem'}}>
+                      <Users size={12} /> {project._count.members + 1}
+                    </span>
+                  )}
+                  {project.role === 'member' && (
+                    <span style={{fontSize: '0.85rem', color: 'var(--accent-primary)', background: 'rgba(99, 102, 241, 0.1)', padding: '2px 8px', borderRadius: '12px'}}>
+                      Shared by {project.owner?.name}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             {project.description && (
