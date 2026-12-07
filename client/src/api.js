@@ -12,4 +12,17 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// An expired or invalid login: forget it and go back to the sign-in page.
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const onAuthPage = window.location.pathname === '/auth';
+    if (error.response?.status === 401 && localStorage.getItem('token') && !onAuthPage) {
+      localStorage.removeItem('token');
+      window.location.assign('/auth');
+    }
+    return Promise.reject(error);
+  },
+);
+
 export default api;

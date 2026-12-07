@@ -31,7 +31,8 @@ export default function Board() {
     loadProject();
     
     const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:3000';
-    const newSocket = io(SOCKET_URL);
+    // The server only accepts signed-in sockets, and only for boards the user can access.
+    const newSocket = io(SOCKET_URL, { auth: { token: localStorage.getItem('token') } });
     newSocket.emit('join-project', id);
     newSocket.on('board-updated', () => {
       loadProject();
