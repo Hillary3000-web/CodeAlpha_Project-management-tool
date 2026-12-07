@@ -3,3 +3,7 @@ node_modules
 .env
 
 /generated/prisma
+
+# Local databases never belong in git
+*.db
+*.db-journal

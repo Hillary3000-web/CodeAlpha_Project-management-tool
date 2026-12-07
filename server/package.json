@@ -1,11 +1,13 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "description": "",
+  "description": "ProjectSync API: Express, Prisma, Socket.IO",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "postinstall": "npx prisma generate && npx prisma db push"
+    "dev": "nodemon index.js",
+    "db:push": "prisma db push",
+    "postinstall": "prisma generate"
   },
   "keywords": [],
   "author": "",
@@ -17,6 +19,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.5",
     "jsonwebtoken": "^9.0.3",
     "socket.io": "^4.8.3"
   },
